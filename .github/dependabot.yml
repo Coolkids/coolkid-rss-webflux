@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: daily
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 10
+    groups:
+      spring-boot:
+        patterns:
+          - "org.springframework.boot:*"
+      jackson-3:
+        patterns:
+          - "tools.jackson.*:*"
+      jackson-2:
+        patterns:
+          - "com.fasterxml.jackson.*:*"
+      hutool:
+        patterns:
+          - "cn.hutool:*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5

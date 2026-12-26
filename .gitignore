@@ -1,6 +1,5 @@
 target/
 !.mvn/wrapper/maven-wrapper.jar
-**/src/test
 
 ### IntelliJ IDEA ###
 .idea
@@ -35,3 +34,5 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+__pycache__/
