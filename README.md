@@ -108,11 +108,27 @@ mvn clean package
 java -jar target/coolkid-rss.jar
 ```
 
-项目的 Maven 打包配置默认跳过测试执行；如需执行测试，可单独运行：
+Maven 打包时默认执行测试，不再跳过。完整验证：
 
 ```bash
-mvn test -Dsurefire.skip=false
+mvn clean verify
 ```
+
+## 自动依赖更新与合并检查
+
+- Dependabot 每日检查 Maven 依赖、每周检查 GitHub Actions 版本，并创建更新 PR；Spring Boot、Jackson、Hutool 相关依赖分组更新。
+- 所有面向 `main` 的 PR（包括 Dependabot PR）都会执行 **Dependency validation / Build and startup** 检查：JDK 21 下编译、单元测试、打包真实 JAR，然后连接临时 MongoDB 和 Redis，启动 JAR，通过 HTTP 查询 Feed 列表，写入本地模拟 RSS 并等待定时任务抓取、入库验证，再删除该测试订阅在 Redis 中的调度记录并确认自动恢复。启动退出、超时、接口异常或定时更新失败均使检查失败。
+- 工作流只使用临时测试服务，不使用生产数据库、下载器、TMDB 或 AI API，也不依赖仓库 Secrets。失败日志会作为 Artifact 留存 7 天。
+
+**首次启用合并门禁：** 工作流首次运行并出现检查名后，在 GitHub 仓库 Settings → Rules → Rulesets（或 Branches → Branch protection rules）针对 `main` 启用 Require a pull request before merging 和 Require status checks to pass（含 `Build and startup`）。建议同时开启 Require branches to be up to date before merging，并禁止管理员绕过。必须等检查通过才能合并；不要设置跳过失败检查或自动强制合并。
+
+本地可在启动独立的测试 MongoDB 和 Redis 后执行相同的应用验证：
+
+```bash
+CRW_MONGODB_URL=mongodb://127.0.0.1:27017/coolkid_rss_ci CRW_REDIS_HOST=127.0.0.1 CRW_REDIS_PORT=6379 CRW_REDIS_PW='rss-ci-only-password' CRW_REDIS_DB=1 python3 scripts/ci-smoke-test.py
+```
+
+请为临时 Redis 设置相同的测试密码（例如 `redis-server --requirepass rss-ci-only-password`）。脚本会在指定测试库创建一个模拟订阅；必须使用可丢弃的独立测试数据库和 Redis，勿使用生产数据。
 
 ## 后台任务
 
@@ -120,9 +136,11 @@ mvn test -Dsurefire.skip=false
 
 | 任务 | 周期 | 作用 |
 | --- | --- | --- |
-| `RssUpdateQueueJob` | 每秒检查 | 领取到期订阅并更新 Feed；启动时恢复调度队列 |
+| `RssUpdateQueueJob` | 每秒检查 | 领取到期订阅并更新 Feed；启动及每分钟从 MongoDB 补齐缺失的 Redis 调度 |
 | `RssDownloadTask` | 每 5 分钟 | 执行启用的下载规则 |
 | `CleanOldDataTask` | 每 2 小时 | 按保留月数清理旧记录和下载日志 |
+
+RSS 调度以 MongoDB 的启用订阅及下次更新时间为准，Redis ZSet 用作运行时索引。领取任务时保留 5 分钟可见性租约，而不是立即删除；更新失败时尝试 1 分钟后重试，Redis 暂时不可用时等待租约到期。单个 Feed 失败不会阻断其它 Feed。每分钟的后台检查会补齐缺失任务（不会覆盖已有调度或租约），因此 Redis 恢复连接、索引丢失或服务意外退出后可自动恢复；无需重启应用。恢复语义为至少一次执行，而非严格 exactly-once。
 
 ## API 速查
 

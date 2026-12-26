@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 
@@ -41,14 +42,18 @@ public class RssUpdateScheduleService {
         return redisUtil.cancelSchedule(SCHEDULE_KEY, feedId);
     }
 
-    /** 应用启动时从 MongoDB 恢复调度索引。 */
+    /** 启动及运行期间从 MongoDB 恢复缺失的调度索引，不覆盖现有任务和租约。 */
     public Mono<Void> restore() {
         return rssFeedInfoRepository.findByStatus(1)
-                .flatMap(this::schedule)
+                .flatMapDelayError(feed -> Mono.defer(() -> {
+                    Date nextUpdate = feed.getFeedNextUpdate();
+                    Instant executeAt = nextUpdate == null ? Instant.now() : nextUpdate.toInstant();
+                    return redisUtil.scheduleIfAbsent(SCHEDULE_KEY, feed.getFeedId(), executeAt);
+                }), 32, 1)
                 .then();
     }
 
     public Flux<String> claimDue(Instant now, int limit) {
-        return redisUtil.claimDueSchedules(SCHEDULE_KEY, now, limit);
+        return redisUtil.claimDueSchedules(SCHEDULE_KEY, now, limit, Duration.ofMinutes(5));
     }
 }

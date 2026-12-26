@@ -24,8 +24,8 @@ import java.util.List;
 public class RedisUtil<T extends Serializable> {
     private static final String CLAIM_DUE_TASKS_SCRIPT = """
             local members = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, ARGV[2])
-            if #members > 0 then
-                redis.call('ZREM', KEYS[1], unpack(members))
+            for _, member in ipairs(members) do
+                redis.call('ZADD', KEYS[1], ARGV[3], member)
             end
             return members
             """;
@@ -118,6 +118,12 @@ public class RedisUtil<T extends Serializable> {
         return Mono.fromCompletionStage(() -> schedule.addAsync(executeAt.toEpochMilli(), member)).then();
     }
 
+    /** 仅恢复缺失的任务，不覆盖已有的调度时间或正在执行的租约。 */
+    public Mono<Void> scheduleIfAbsent(String key, String member, Instant executeAt) {
+        return Mono.fromCompletionStage(() -> redissonClient.getScoredSortedSet(key, StringCodec.INSTANCE)
+                        .addIfAbsentAsync(executeAt.toEpochMilli(), member)).then();
+    }
+
     /**
      * 从延迟队列移除任务，例如 Feed 被停用或删除时。
      */
@@ -129,11 +135,15 @@ public class RedisUtil<T extends Serializable> {
     /**
      * 原子领取最多 {@code limit} 个已到期任务。
      *
-     * <p>读取和删除在同一个 Lua 脚本内完成，多个应用实例不会领取到相同任务。</p>
+     * <p>读取和推迟到租约结束时间在同一个 Lua 脚本内完成。
+     * 进程退出、响应丢失或后续 Redis 写入失败时，任务在租约到期后自动重新可领取。</p>
      */
-    public Flux<String> claimDueSchedules(String key, Instant now, int limit) {
+    public Flux<String> claimDueSchedules(String key, Instant now, int limit, Duration lease) {
         if (limit <= 0) {
             return Flux.error(new IllegalArgumentException("limit 必须大于 0"));
+        }
+        if (lease.isZero() || lease.isNegative()) {
+            return Flux.error(new IllegalArgumentException("lease 必须大于 0"));
         }
         return Mono.<List<String>>fromCompletionStage(() -> redissonClient.getScript(StringCodec.INSTANCE)
                         .<List<String>>evalAsync(
@@ -142,7 +152,8 @@ public class RedisUtil<T extends Serializable> {
                                 RScript.ReturnType.LIST,
                                 List.of((Object) key),
                                 String.valueOf(now.toEpochMilli()),
-                                String.valueOf(limit)
+                                String.valueOf(limit),
+                                String.valueOf(now.plus(lease).toEpochMilli())
                         ))
                 .flatMapMany(Flux::fromIterable);
     }

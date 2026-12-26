@@ -1,0 +1,90 @@
+name: Dependency validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-start:
+    name: Build and startup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mongodb:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CRW_MONGODB_URL: mongodb://127.0.0.1:27017/coolkid_rss_ci
+      CRW_REDIS_HOST: 127.0.0.1
+      CRW_REDIS_PORT: "6379"
+      CRW_REDIS_PW: "rss-ci-only-password"
+      CRW_REDIS_DB: "1"
+      CRW_SERVER_LOG_NAME: target/ci-application.log
+      CRW_TMDB_API_TOKEN: ""
+      CRW_SETTING_CLEAN_DATA: "false"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # Redisson authenticates even when the configured password is empty.
+      # Configure only the disposable CI service, with a public test password.
+      - name: Configure disposable Redis authentication
+        env:
+          REDIS_SERVICE_ID: ${{ job.services.redis.id }}
+        run: |
+          test "$(docker exec "$REDIS_SERVICE_ID" redis-cli CONFIG SET requirepass "$CRW_REDIS_PW")" = OK
+          test "$(docker exec -e REDISCLI_AUTH="$CRW_REDIS_PW" "$REDIS_SERVICE_ID" redis-cli ping)" = PONG
+
+      - name: Compile, test and package
+        run: mvn -B -ntp clean verify
+
+      - name: Start packaged application and exercise feed scheduling
+        run: python3 scripts/ci-smoke-test.py
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-validation-logs
+          path: |
+            target/ci-startup.log
+            target/ci-application.log
+            target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7
