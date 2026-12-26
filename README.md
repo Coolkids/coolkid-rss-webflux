@@ -28,14 +28,22 @@
 | 组件 | 版本/说明 |
 | --- | --- |
 | Java | 21 |
-| Spring Boot | 3.5.16 |
+| Spring Boot | 4.2.1 |
 | Spring WebFlux | 响应式 HTTP API |
+| JSON | Jackson 3（Jackson 2/3 BOM 对齐，保留现有 Long 字符串格式） |
+| Redisson | 4.9.0（Spring Data Redis 4.2） |
 | MongoDB | Spring Data MongoDB Reactive |
 | Redis | Reactive Redis、缓存和分布式锁 |
 | RSS 解析 | Rome 2.1.0 |
 | 影视标题解析 | 本地 anitopy-ml HTTP 服务 |
 | HTTP 客户端 | OkHttp 5.5.0 |
 | 构建工具 | Maven |
+
+## Spring Boot 4 升级说明
+
+本项目使用 Spring Boot 4.2.1 与 Java 21。升级时保持原有 `CRW_MONGODB_URL`、Redis 等环境变量接口不变，但 MongoDB 在 Spring Boot 配置中的属性名改为 `spring.mongodb.uri`。返回给前端的 Long 仍然序列化为字符串，现有 Feed 日期格式保持不变；TMDB 与 anitopy-ml 使用 Jackson 3。
+
+如有自定义 `application.properties` 或外部 Spring 配置，请同步更改旧的 MongoDB 属性名。Redis 使用匹配 Spring Data Redis 4.2 的 Redisson 4.9.0。建议先备份并用代表性的既有 MongoDB 数据和 Redis 缓存验证，再升级生产实例；无需主动清空 Redis 调度队列。
 
 ## 运行环境
 
@@ -53,7 +61,7 @@
 
 | 环境变量 | 对应配置 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `CRW_MONGODB_URL` | `spring.data.mongodb.uri` | 无 | MongoDB 连接 URI，必填 |
+| `CRW_MONGODB_URL` | `spring.mongodb.uri` | 无 | MongoDB 连接 URI，必填 |
 | `CRW_REDIS_HOST` | `spring.data.redis.host` | 无 | Redis 主机，必填 |
 | `CRW_REDIS_PORT` | `spring.data.redis.port` | `6379` | Redis 端口 |
 | `CRW_REDIS_PW` | `spring.data.redis.password` | 无 | Redis 密码；无密码时应按部署环境显式处理 |

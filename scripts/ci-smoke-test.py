@@ -7,6 +7,7 @@ No external RSS source, downloader, AI API, credentials or secrets are needed.
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -159,6 +160,18 @@ def run():
             # Model a lost scheduling entry after a Redis failure. Remove only
             # the synthetic feed created by this test, never the shared key.
             feed_id = feed["feedId"]
+            if not isinstance(feed_id, str):
+                raise RuntimeError(f"Feed ID must remain a string: {feed_id!r}")
+            for field in ("feedLastUpdate", "feedNextUpdate"):
+                if not isinstance(feed.get(field), str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", feed[field]):
+                    raise RuntimeError(f"Unexpected {field} format: {feed.get(field)!r}")
+            page = request(base, "/api/feed/getFeedRecord", {"feedId": feed_id, "page": 1, "pageSize": 15})
+            for field in ("current", "size", "total", "pages"):
+                if not isinstance(page.get(field), str):
+                    raise RuntimeError(f"Page {field} must remain a string: {page.get(field)!r}")
+            if int(page["total"]) < 1:
+                raise RuntimeError("Persisted feed record missing from page")
+            print("HTTP compatibility: feed ID/date format and Page Long-as-string preserved", flush=True)
             key = "coolkidrss:rss:update:schedule"
             def planned():
                 score = redis_command("ZSCORE", key, feed_id)
