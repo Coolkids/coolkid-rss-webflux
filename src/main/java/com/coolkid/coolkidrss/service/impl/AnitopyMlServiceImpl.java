@@ -2,9 +2,9 @@ package com.coolkid.coolkidrss.service.impl;
 
 import com.coolkid.coolkidrss.service.AnitopyMlService;
 import com.coolkid.coolkidrss.util.OkHttpUtil;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
