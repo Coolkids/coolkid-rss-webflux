@@ -10,7 +10,7 @@
     </parent>
     <groupId>com.coolkid</groupId>
     <artifactId>coolkid-rss-webflux</artifactId>
-    <version>1.0.4-SNAPSHOT</version>
+    <version>1.0.5-SNAPSHOT</version>
     <name>coolkid-rss-webflux</name>
     <description>
         coolkid`s rss download util webflux version
@@ -20,6 +20,7 @@
         2026.9.15添加tmdb
         2026.9.17修复下载时候未标记已下载的bug
         2026.9.25添加ai推理实验
+        2026.12.26更新依赖，升级springboot到4.x版本
     </description>
     <url/>
     <licenses>
