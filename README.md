@@ -4,6 +4,12 @@
 
 当前仓库只包含后端服务，不包含 Web 前端，也没有内置用户认证层。接口默认挂载在 `/coolkid-rss` 下。
 
+## 自动发布
+
+推送到 `main` 时，若 `pom.xml` 的 `project/version` 发生变化，GitHub Actions 会运行 `mvn clean verify`。父项目或依赖版本变更不会触发发布。标签沿用移除末尾 `-SNAPSHOT` 的约定，例如 `1.0.7-SNAPSHOT` 对应 `v1.0.7`，Release 附件为可执行的 `coolkid-rss-webflux-v1.0.7.jar`。
+
+[发布流程](.github/workflows/release.yml) 在构建成功后使用内置的 `GITHUB_TOKEN` 创建标签和 Release。更新日志列出上一个可达版本标签之后至本次推送末尾的全部提交，包含标题、短 SHA 链接和完整对比链接。已有标签不会被移动，已发布的版本不会被覆盖。
+
 ## 镜像与相关链接
 
 - 容器镜像及部署配置：[coolkid-rss-container](https://github.com/Coolkids/coolkid-rss-container)
