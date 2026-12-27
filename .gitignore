@@ -36,3 +36,6 @@ build/
 .DS_Store
 
 __pycache__/
+
+.env.dev
+.env.prod
