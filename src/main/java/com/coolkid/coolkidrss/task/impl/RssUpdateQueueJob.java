@@ -26,6 +26,11 @@ public class RssUpdateQueueJob implements ScheduledTask {
     private final FeedRecordService feedRecordService;
     private final RssUpdateScheduleService rssUpdateScheduleService;
     private final AtomicBoolean reconciliationRunning = new AtomicBoolean();
+    private volatile Instant lastClaim = Instant.EPOCH;
+
+    public boolean isPollingHealthy() {
+        return devMode || lastClaim.isAfter(Instant.now().minusSeconds(30));
+    }
     private static final String TASK_NAME = "RssUpdateQueueJob";
 
     @Value("${coolkidrss.devmode}")
@@ -61,6 +66,7 @@ public class RssUpdateQueueJob implements ScheduledTask {
 
     Mono<Void> runDue(Instant now) {
         return Flux.defer(() -> rssUpdateScheduleService.claimDue(now, 32))
+                .doOnComplete(() -> lastClaim = Instant.now())
                 .flatMap(feedId -> updateFeed(feedId, now), 32)
                 .then();
     }

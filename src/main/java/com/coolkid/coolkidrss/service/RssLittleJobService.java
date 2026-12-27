@@ -31,9 +31,6 @@ public class RssLittleJobService {
         return rssDlLogRepository.countByDlDateBefore(date)
                 .flatMap(size -> rssDlLogRepository.deleteByDlDateBefore(date)
                         .doOnSuccess(ignored -> log.info("删除下载日志数据:{}条", size)))
-                .then(rssFeedRecordRepository.countByTsBefore(date)
-                        .flatMap(size -> rssFeedRecordRepository.deleteByTsBefore(date)
-                                .doOnSuccess(ignored -> log.info("删除RSS记录:{}条", size))))
                 .then(cleanInvalidRssFeedRecords())
                 .then();
     }

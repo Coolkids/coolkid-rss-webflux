@@ -36,7 +36,8 @@
         <url/>
     </scm>
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
+        <maven.compiler.proc>full</maven.compiler.proc>
         <!-- Keep the versions already validated on main, and align each
              entire Jackson release line (including transitive modules). -->
         <jackson-bom.version>3.3.1</jackson-bom.version>
@@ -195,15 +196,6 @@
 
     <build>
         <plugins>
-            <plugin>
-                <groupId>org.graalvm.buildtools</groupId>
-                <artifactId>native-maven-plugin</artifactId>
-                <configuration>
-                    <buildArgs combine.children="append">
-                        <buildArg>--enable-url-protocols=http</buildArg>
-                    </buildArgs>
-                </configuration>
-            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

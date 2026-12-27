@@ -3,7 +3,6 @@ package com.coolkid.coolkidrss.service.impl;
 import com.coolkid.coolkidrss.entity.FeedType;
 import com.coolkid.coolkidrss.entity.RssFeedRecord;
 import com.coolkid.coolkidrss.service.AnitopyMlService;
-import com.coolkid.coolkidrss.service.AnitopyTmdbMissService;
 import com.coolkid.coolkidrss.service.FeedTypeStrategy;
 import com.coolkid.coolkidrss.service.TmdbService;
 import com.coolkid.coolkidrss.model.tmdb.TmdbMediaInfo;
@@ -20,15 +19,12 @@ import java.util.Set;
 @Component
 public class MovieFeedTypeStrategy implements FeedTypeStrategy {
     private final AnitopyMlService anitopyMlService;
-    private final AnitopyTmdbMissService anitopyTmdbMissService;
     private final TmdbService tmdbService;
 
     public MovieFeedTypeStrategy(
             AnitopyMlService anitopyMlService,
-            AnitopyTmdbMissService anitopyTmdbMissService,
             TmdbService tmdbService) {
         this.anitopyMlService = anitopyMlService;
-        this.anitopyTmdbMissService = anitopyTmdbMissService;
         this.tmdbService = tmdbService;
     }
 
@@ -54,11 +50,7 @@ public class MovieFeedTypeStrategy implements FeedTypeStrategy {
                 if (mediaName != null) {
                     tmdbService.findByName(mediaName, releaseYear)
                             .map(TmdbMediaInfo::toMap)
-                            .ifPresentOrElse(
-                                    tmdb -> mediaInfo.put("tmdb", tmdb),
-                                    () -> anitopyTmdbMissService.record(record, mediaInfo));
-                } else {
-                    anitopyTmdbMissService.record(record, mediaInfo);
+                            .ifPresent(tmdb -> mediaInfo.put("tmdb", tmdb));
                 }
                 record.setRecordMediaInfo(mediaInfo);
             });

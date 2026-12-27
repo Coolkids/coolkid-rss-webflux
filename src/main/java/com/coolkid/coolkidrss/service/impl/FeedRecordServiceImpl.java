@@ -2,6 +2,7 @@ package com.coolkid.coolkidrss.service.impl;
 
 import cn.hutool.core.date.DateUtil;
 import com.coolkid.coolkidrss.dao.RssFeedInfoRepository;
+import com.coolkid.coolkidrss.dao.RssFeedRecordRepository;
 import com.coolkid.coolkidrss.entity.RssFeedInfo;
 import com.coolkid.coolkidrss.entity.RssFeedRecord;
 import com.coolkid.coolkidrss.service.FeedEnrichmentService;
@@ -27,6 +28,8 @@ import java.util.Date;
 public class FeedRecordServiceImpl implements FeedRecordService {
     private final RssFeedRecordService rssFeedRecordService;
     private final RssFeedInfoRepository rssFeedInfoRepository;
+    private final RssFeedRecordRepository records;
+    private final UnreadStream unreadStream;
     private final FeedUtil feedUtil;
     private final RssUpdateScheduleService rssUpdateScheduleService;
     private final FeedEnrichmentService feedEnrichmentService;
@@ -35,9 +38,13 @@ public class FeedRecordServiceImpl implements FeedRecordService {
     @Override
     public Mono<Void> save(RssFeedInfo rssFeedInfo) {
         Date now = new Date();
+        Integer months = rssFeedInfo.getRetentionMonths();
+        Date cutoff = months == null || months <= 0 ? null : DateUtils.addMonths(now, -months);
         Date nextUpdate = DateUtils.addMinutes(now, rssFeedInfo.getFeedCrontab());
         return Mono.fromCallable(() -> feedUtil.getItems(rssFeedInfo.getFeedUrl(), rssFeedInfo.getFeedId(), rssFeedInfo.getFeedType()))
                 .subscribeOn(Schedulers.boundedElastic())
+                .map(items -> cutoff == null ? items : items.stream()
+                        .filter(item -> !item.getRecordPubdate().before(cutoff)).toList())
                 .flatMap(items -> CollectionUtils.isEmpty(items)
                         ? Mono.just(java.util.List.<RssFeedRecord>of())
                         : rssFeedRecordService.saveOrUpdateAndReturnNew(items).collectList())
@@ -48,6 +55,9 @@ public class FeedRecordServiceImpl implements FeedRecordService {
                         nextUpdate,
                         now
                 ))
+                .then(Mono.defer(() -> cutoff == null ? Mono.empty()
+                        : records.deleteByFeedIdAndRecordPubdateBefore(rssFeedInfo.getFeedId(), cutoff)))
+                .doOnSuccess(ignored -> unreadStream.refresh())
                 .then(rssUpdateScheduleService.schedule(rssFeedInfo.getFeedId(), nextUpdate.toInstant()))
                 .doOnSuccess(ignored -> log.info("更新完毕：{}, 时间：{}", rssFeedInfo.getFeedUrl(),
                         DateUtil.format(new Date(), "yyyy-MM-dd HH:mm:ss")))

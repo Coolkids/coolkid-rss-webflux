@@ -57,6 +57,9 @@ public class RssFeedInfo implements Serializable {
     @Field("feed_crontab")
     private Integer feedCrontab = 30;
 
+    @Field("retention_months")
+    private Integer retentionMonths;
+
     /**
      * 状态0:停用 1:启用 -1:删除
      */

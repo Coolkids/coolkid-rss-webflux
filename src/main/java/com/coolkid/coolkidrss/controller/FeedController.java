@@ -15,9 +15,15 @@ import com.coolkid.coolkidrss.model.tmdb.TmdbMediaInfo;
 import com.coolkid.coolkidrss.service.FeedService;
 import com.coolkid.coolkidrss.service.RssFeedRecordService;
 import lombok.Data;
+import com.coolkid.coolkidrss.service.impl.UnreadStream;
+import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.http.server.reactive.ServerHttpResponse;
+import reactor.core.publisher.Flux;
+import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
@@ -31,10 +37,19 @@ import java.util.List;
 public class FeedController {
     private final FeedService feedService;
     private final RssFeedRecordService rssFeedRecordService;
+    private final UnreadStream unreadStream;
+
+    @GetMapping(value = "unread", produces = "text/event-stream")
+    public Flux<ServerSentEvent<Map<String, Integer>>> unread(ServerHttpResponse response) {
+        response.getHeaders().set("X-Accel-Buffering", "no");
+        response.getHeaders().setCacheControl("no-cache");
+        return unreadStream.snapshots().map(counts -> ServerSentEvent.builder(counts).build());
+    }
 
     @GetMapping("getFeedList")
-    public Mono<Result<List<RssFeedInfoList>>> getFeedList(boolean full){
-        return feedService.getRessFeedInfoList(full)
+    public Mono<Result<List<RssFeedInfoList>>> getFeedList(
+            boolean full, @RequestParam(defaultValue = "true") boolean includeUnread) {
+        return (includeUnread ? feedService.getRessFeedInfoList(full) : feedService.get(full).map(RssFeedInfoList::new))
                 .sort(Comparator.comparingInt(RssFeedInfoList::getSortOn))
                 .collectList()
                 .map(SuccessResult::new);
@@ -86,6 +101,11 @@ public class FeedController {
         }
 
         return feedService.favRecord(recordId, fav).then(Mono.fromCallable(SuccessResult::new));
+    }
+
+    @PostMapping("markAllFeedsRead")
+    public Mono<Result<String>> markAllFeedsRead() {
+        return feedService.markAllFeedsRead().then(Mono.fromCallable(SuccessResult::new));
     }
 
     @GetMapping("allRead")

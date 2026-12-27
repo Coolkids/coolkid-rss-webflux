@@ -39,6 +39,7 @@ public class FeedServiceImpl implements FeedService {
     private final RssFeedInfoRepository rssFeedInfoRepository;
     private final RssFeedRecordRepository rssFeedRecordRepository;
     private final FeedUtil feedUtil;
+    private final UnreadStream unreadStream;
     private final RssFeedRecordService rssFeedRecordService;
     private final FeedRecordService feedRecordService;
     private final RssUpdateScheduleService rssUpdateScheduleService;
@@ -46,6 +47,9 @@ public class FeedServiceImpl implements FeedService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Mono<RssFeedInfo> save(RssFeedInfo rssFeedInfo) {
+        if (rssFeedInfo.getRetentionMonths() != null && rssFeedInfo.getRetentionMonths() <= 0) {
+            return Mono.error(new IllegalArgumentException("保存月数必须为正整数"));
+        }
         if (rssFeedInfo.getFeedType() == null) {
             rssFeedInfo.setFeedType(FeedType.OTHER);
         }
@@ -112,6 +116,7 @@ public class FeedServiceImpl implements FeedService {
             stringObjectMap.remove("sortOn");
         }
         BeanUtil.copyProperties(stringObjectMap, t, "feedId");
+        t.setRetentionMonths(rssFeedInfo.getRetentionMonths());
         return rssFeedInfoRepository.save(t);
     }
 
@@ -142,13 +147,19 @@ public class FeedServiceImpl implements FeedService {
     @Transactional(rollbackFor = Exception.class)
     @Override
     public Mono<Void> readRecord(String recordId) {
-        return rssFeedRecordRepository.updateRecordReadateById(recordId, new Date()).then();
+        return rssFeedRecordRepository.updateRecordReadateById(recordId, new Date()).doOnSuccess(count -> unreadStream.refresh()).then();
+    }
+
+    @Override
+    public Mono<Void> markAllFeedsRead() {
+        return rssFeedRecordRepository.markAllFeedsRead(new Date())
+                .doOnSuccess(count -> unreadStream.refresh()).then();
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Mono<Void> allRead(String feedId) {
-        return rssFeedRecordRepository.updateRecordReadateByFeedId(feedId, new Date()).then();
+        return rssFeedRecordRepository.updateRecordReadateByFeedId(feedId, new Date()).doOnSuccess(count -> unreadStream.refresh()).then();
     }
 
     @Override

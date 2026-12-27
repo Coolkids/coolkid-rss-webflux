@@ -15,10 +15,8 @@ import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.time.DateUtils;
 import org.jdom2.Content;
 import org.jdom2.Element;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
@@ -40,9 +38,6 @@ import java.util.concurrent.TimeUnit;
 @Data
 public class FeedUtil {
     private final RssUrlDownloadUtil rssUrlDownloadUtil;
-
-    @Value("${coolkidrss.keep.data.month}")
-    private int month;
 
     @SneakyThrows
     public String getFeedTitle(String url) {
@@ -68,7 +63,7 @@ public class FeedUtil {
     }
 
     @SneakyThrows
-    @Cacheable(value = "RssFeedRecordCache", key = "#url + ':' + #feedType", cacheResolver = "redisExpireCacheResolver")
+    @Cacheable(value = "RssFeedRecordCache", key = "#feedId + ':' + #url + ':' + #feedType", cacheResolver = "redisExpireCacheResolver")
     @CacheExpire(ttl = 5, unit = TimeUnit.MINUTES)
     @DistributedLock(name = "'RssGetItems'+#url")
     public List<RssFeedRecord> getItems(String url, String feedId, FeedType feedType) {
@@ -116,10 +111,7 @@ public class FeedUtil {
                 }
                 setFeedDate(rssFeedRecord, entry, feed);
                 rssFeedRecord.setRecordSha256(calSha256(rssFeedRecord));
-                Date lastDate = DateUtils.addMonths(new Date(), -month);
-                if (rssFeedRecord.getRecordPubdate().after(lastDate)) {
-                    result.add(rssFeedRecord);
-                }
+                result.add(rssFeedRecord);
             }
         } catch (Exception e) {
             log.error(e.getMessage(), e);

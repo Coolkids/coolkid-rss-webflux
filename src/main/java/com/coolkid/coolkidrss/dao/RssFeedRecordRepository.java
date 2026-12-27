@@ -17,9 +17,7 @@ import java.util.Date;
  * @date 2024/8/12
  */
 public interface RssFeedRecordRepository extends ReactiveMongoRepository<RssFeedRecord, String> {
-    Mono<Void> deleteByTsBefore(Date date);
-
-    Mono<Long> countByTsBefore(Date date);
+    Mono<Void> deleteByFeedIdAndRecordPubdateBefore(String feedId, Date cutoff);
 
     Mono<Void> deleteByFeedIdNotIn(Collection<String> feedIds);
 
@@ -45,6 +43,10 @@ public interface RssFeedRecordRepository extends ReactiveMongoRepository<RssFeed
     @Query("{ 'feed_id' : ?0 }")
     @Update("{ '$set' : { 'record_readate' : ?1 } }")
     Mono<Long> updateRecordReadateByFeedId(String feedId, Date readate);
+
+    @Query("{ 'record_readate' : null }")
+    @Update("{ '$set' : { 'record_readate' : ?0 } }")
+    Mono<Long> markAllFeedsRead(Date readate);
 
     @Aggregation(pipeline = {
             "{ $match: { 'record_readate' : null, 'feed_id' : ?0 } }",

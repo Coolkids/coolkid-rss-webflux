@@ -20,14 +20,14 @@
 - 支持 qBittorrent 与 Transmission
 - MongoDB Reactive 持久化
 - Redis 缓存、分布式锁和 RSS 更新队列
-- 定时清理历史 RSS 记录和下载日志
+- 订阅更新后按保存期限清理 RSS 记录，定时清理下载日志
 - 使用 Snowflake 算法生成 Feed、规则、下载器和日志 ID
 
 ## 技术栈
 
 | 组件 | 版本/说明 |
 | --- | --- |
-| Java | 21 |
+| Java | 25 |
 | Spring Boot | 4.2.1 |
 | Spring WebFlux | 响应式 HTTP API |
 | JSON | Jackson 3（Jackson 2/3 BOM 对齐，保留现有 Long 字符串格式） |
@@ -41,13 +41,13 @@
 
 ## Spring Boot 4 升级说明
 
-本项目使用 Spring Boot 4.2.1 与 Java 21。升级时保持原有 `CRW_MONGODB_URL`、Redis 等环境变量接口不变，但 MongoDB 在 Spring Boot 配置中的属性名改为 `spring.mongodb.uri`。返回给前端的 Long 仍然序列化为字符串，现有 Feed 日期格式保持不变；TMDB 与 anitopy-ml 使用 Jackson 3。
+本项目使用 Spring Boot 4.2.1 与 Java 25。升级时保持原有 `CRW_MONGODB_URL`、Redis 等环境变量接口不变，但 MongoDB 在 Spring Boot 配置中的属性名改为 `spring.mongodb.uri`。返回给前端的 Long 仍然序列化为字符串，现有 Feed 日期格式保持不变；TMDB 与 anitopy-ml 使用 Jackson 3。
 
 如有自定义 `application.properties` 或外部 Spring 配置，请同步更改旧的 MongoDB 属性名。Redis 使用匹配 Spring Data Redis 4.2 的 Redisson 4.9.0。建议先备份并用代表性的既有 MongoDB 数据和 Redis 缓存验证，再升级生产实例；无需主动清空 Redis 调度队列。
 
 ## 运行环境
 
-- JDK 21+
+- JDK 25+
 - Maven 3.9+
 - MongoDB
 - Redis
@@ -71,7 +71,7 @@
 | `CRW_SNID_DB` | `coolkidrss.databaseId` | `1` | Spring 配置中的 Snowflake 数据中心/数据库标识，范围 0–31 |
 | `CRW_SNID_ND` | `coolkidrss.nodeId` | `1` | Spring 配置中的 Snowflake 节点标识，范围 0–31 |
 | `CRW_SETTING_CLEAN_DATA` | `coolkidrss.clean.data` | `false` | 是否启用历史数据清理 |
-| `CRW_SETTING_CLEAN_DATA_MONTH` | `coolkidrss.keep.data.month` | `12` | 保留最近多少个月的数据 |
+| `CRW_SETTING_CLEAN_DATA_MONTH` | `coolkidrss.keep.data.month` | `12` | 下载日志保留月数 |
 | `CRW_RSS_CODE_PATCH_MAX_BYTES` | `coolkidrss.rss.code.patch.max-bytes` | `524288` | 单条代码 patch 最大保存字节数 |
 | `CRW_RSS_ENRICHMENT_CONCURRENCY` | `coolkidrss.rss.enrichment.concurrency` | `3` | RSS 类型数据异步补充的全局并发数，限制 TMDB 和代码 patch 外部请求 |
 | `CRW_TMDB_API_TOKEN` | `coolkidrss.tmdb.api-token` | 空 | TMDB API Read Access Token；支持使用 `;` 分隔多个 Token，查询失败时自动切换；查询结果 Redis 缓存 7 天 |
@@ -125,7 +125,7 @@ mvn clean verify
 ## 自动依赖更新与合并检查
 
 - Dependabot 每日检查 Maven 依赖、每周检查 GitHub Actions 版本，并创建更新 PR；Spring Boot、Jackson、Hutool 相关依赖分组更新。
-- 所有面向 `main` 的 PR（包括 Dependabot PR）都会执行 **Dependency validation / Build and startup** 检查：JDK 21 下编译、单元测试、打包真实 JAR，然后连接临时 MongoDB 和 Redis，启动 JAR，通过 HTTP 查询 Feed 列表，写入本地模拟 RSS 并等待定时任务抓取、入库验证，再删除该测试订阅在 Redis 中的调度记录并确认自动恢复。启动退出、超时、接口异常或定时更新失败均使检查失败。
+- 所有面向 `main` 的 PR（包括 Dependabot PR）都会执行 **Dependency validation / Build and startup** 检查：JDK 25 下编译、单元测试、打包真实 JAR，然后连接临时 MongoDB 和 Redis，启动 JAR，通过 HTTP 查询 Feed 列表，写入本地模拟 RSS 并等待定时任务抓取、入库验证，再删除该测试订阅在 Redis 中的调度记录并确认自动恢复。启动退出、超时、接口异常或定时更新失败均使检查失败。
 - 工作流只使用临时测试服务，不使用生产数据库、下载器、TMDB 或 AI API，也不依赖仓库 Secrets。失败日志会作为 Artifact 留存 7 天。
 
 **首次启用合并门禁：** 工作流首次运行并出现检查名后，在 GitHub 仓库 Settings → Rules → Rulesets（或 Branches → Branch protection rules）针对 `main` 启用 Require a pull request before merging 和 Require status checks to pass（含 `Build and startup`）。建议同时开启 Require branches to be up to date before merging，并禁止管理员绕过。必须等检查通过才能合并；不要设置跳过失败检查或自动强制合并。
@@ -146,7 +146,7 @@ CRW_MONGODB_URL=mongodb://127.0.0.1:27017/coolkid_rss_ci CRW_REDIS_HOST=127.0.0.
 | --- | --- | --- |
 | `RssUpdateQueueJob` | 每秒检查 | 领取到期订阅并更新 Feed；启动及每分钟从 MongoDB 补齐缺失的 Redis 调度 |
 | `RssDownloadTask` | 每 5 分钟 | 执行启用的下载规则 |
-| `CleanOldDataTask` | 每 2 小时 | 按保留月数清理旧记录和下载日志 |
+| `CleanOldDataTask` | 每 2 小时 | 清理失效订阅的记录和过期下载日志 |
 
 RSS 调度以 MongoDB 的启用订阅及下次更新时间为准，Redis ZSet 用作运行时索引。领取任务时保留 5 分钟可见性租约，而不是立即删除；更新失败时尝试 1 分钟后重试，Redis 暂时不可用时等待租约到期。单个 Feed 失败不会阻断其它 Feed。每分钟的后台检查会补齐缺失任务（不会覆盖已有调度或租约），因此 Redis 恢复连接、索引丢失或服务意外退出后可自动恢复；无需重启应用。恢复语义为至少一次执行，而非严格 exactly-once。
 
@@ -175,25 +175,9 @@ RSS 调度以 MongoDB 的启用订阅及下次更新时间为准，Redis ZSet �
 | POST | `/api/feed/sorton` | 批量更新订阅源排序 |
 | POST | `/api/feed/save` | 新增或更新订阅源 |
 | POST | `/api/feed/flush` | 立即刷新指定订阅源 |
+| GET | `/api/feed/unread` | SSE 推送订阅 ID 到未读数的映射，缺省为零。列表可传 `includeUnread=false` 跳过计数 |
 
-### TMDB 未匹配标题
-
-影视标题解析成功但 TMDB 没有匹配结果时，服务会按订阅和原始标题保存一条 anitopy-ml 解析记录。前端“TMDB 未匹配”页面通过以下接口查询：
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/api/anitopyTmdbMiss/page` | 按标题关键词、Feed 分页查询未匹配记录 |
-
-请求体示例：
-
-```json
-{
-  "title": "标题关键词",
-  "feedId": "",
-  "page": 1,
-  "pageSize": 20
-}
-```
+每个订阅可设置 `retentionMonths` 为正整数，留空或 null 表示无限。手动和定时更新成功后按发布时间清理该订阅的过期记录（包括星标），与下载日志清理开关无关。
 
 新增订阅源示例：
 

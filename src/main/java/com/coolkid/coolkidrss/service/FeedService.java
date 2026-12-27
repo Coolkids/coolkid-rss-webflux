@@ -20,6 +20,8 @@ public interface FeedService {
 
     Mono<Void> readRecord(String recordId);
 
+    Mono<Void> markAllFeedsRead();
+
     Mono<Void> allRead(String feedId);
 
     Mono<Void> remove(String feedId);

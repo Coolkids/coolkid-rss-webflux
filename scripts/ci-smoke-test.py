@@ -30,6 +30,8 @@ class FeedHandler(BaseHTTPRequestHandler):
 <title>CI RSS fixture</title><link>http://localhost/</link><description>Offline test feed</description>
 <item><title>CI test record</title><link>http://localhost/item</link>
 <guid isPermaLink="false">ci-fixture-record</guid><description>Smoke test</description></item>
+<item><title>Expired fixture</title><link>http://localhost/old</link>
+<pubDate>Sat, 01 Jan 2000 00:00:00 GMT</pubDate></item>
 </channel></rss>'''
         self.send_response(200)
         self.send_header("Content-Type", "application/rss+xml")
@@ -147,12 +149,17 @@ def run():
                     raise RuntimeError("Feed list is not a JSON array")
                 return result
             wait_for(app, lambda: isinstance(feeds(), list), "readiness HTTP/MongoDB", 120)
+            def healthy():
+                with HTTP.open(base + "/health", timeout=5) as response:
+                    return json.load(response) == dict.fromkeys(
+                        ("status", "mongodb", "redis", "scheduler"), "UP")
+            wait_for(app, healthy, "MongoDB, Redis and scheduler health", 30)
             print("Application startup and HTTP/MongoDB query succeeded", flush=True)
             request(base, "/api/feed/save", {"feedName": name, "feedUrl": fixture_url,
                     "feedType": "OTHER", "feedCrontab": 30, "status": 1, "sortOn": 1})
             def refreshed():
                 for feed in feeds():
-                    if feed.get("feedName") == name and int(feed.get("unRead", 0)) >= 1:
+                    if feed.get("feedName") == name and int(feed.get("unRead", 0)) == 2:
                         return feed
                 return None
             feed = wait_for(app, refreshed, "scheduled local RSS refresh and record persistence", 120)
@@ -172,6 +179,31 @@ def run():
             if int(page["total"]) < 1:
                 raise RuntimeError("Persisted feed record missing from page")
             print("HTTP compatibility: feed ID/date format and Page Long-as-string preserved", flush=True)
+            def set_retention(months, expected):
+                request(base, "/api/feed/save", {**feed, "retentionMonths": months})
+                request(base, "/api/feed/flush", {"feedId": feed_id})
+                current = next(f for f in feeds() if f["feedId"] == feed_id)
+                if current.get("retentionMonths") != months or int(current["unRead"]) != expected:
+                    raise RuntimeError(f"Unexpected retention or unread count: {current!r}")
+
+            with HTTP.open(base + "/api/feed/unread", timeout=10) as stream:
+                def expect_count(expected):
+                    for line in stream:
+                        if line.startswith(b"data:"):
+                            counts = json.loads(line[5:])
+                            if counts.get(feed_id, 0) != expected:
+                                raise RuntimeError(f"Unexpected SSE counts: {counts!r}")
+                            return
+                    raise RuntimeError("Unread stream closed unexpectedly")
+
+                expect_count(2)
+                set_retention(3, 1)
+                expect_count(1)
+                set_retention(None, 2)
+                expect_count(2)
+                request(base, "/api/feed/allRead?feedId=" + feed_id)
+                expect_count(0)
+            print("Retention, clearing the limit and live unread counts passed", flush=True)
             key = "coolkidrss:rss:update:schedule"
             def planned():
                 score = redis_command("ZSCORE", key, feed_id)
