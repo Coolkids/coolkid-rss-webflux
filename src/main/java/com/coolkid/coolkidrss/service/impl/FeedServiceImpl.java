@@ -43,6 +43,7 @@ public class FeedServiceImpl implements FeedService {
     private final RssFeedRecordService rssFeedRecordService;
     private final FeedRecordService feedRecordService;
     private final RssUpdateScheduleService rssUpdateScheduleService;
+    private final FeedCleanupService cleanup;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -165,8 +166,12 @@ public class FeedServiceImpl implements FeedService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Mono<Void> remove(String feedId) {
+        if (StringUtils.isBlank(feedId)) {
+            return Mono.error(new IllegalArgumentException("feed_id不能为空"));
+        }
         return rssUpdateScheduleService.cancel(feedId)
-                .then(rssFeedInfoRepository.deleteById(feedId));
+                .then(cleanup.removeFeed(feedId))
+                .doOnSuccess(ignored -> unreadStream.refresh());
     }
 
     @Override

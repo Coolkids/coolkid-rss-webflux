@@ -8,7 +8,6 @@ import org.springframework.data.mongodb.repository.Update;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.util.Collection;
 import java.util.Date;
 
 /**
@@ -17,12 +16,6 @@ import java.util.Date;
  * @date 2024/8/12
  */
 public interface RssFeedRecordRepository extends ReactiveMongoRepository<RssFeedRecord, String> {
-    Mono<Void> deleteByFeedIdAndRecordPubdateBefore(String feedId, Date cutoff);
-
-    Mono<Void> deleteByFeedIdNotIn(Collection<String> feedIds);
-
-    Mono<Long> countByFeedIdNotIn(Collection<String> feedIds);
-
     Flux<RssFeedRecord> findByFeedId(String feedId);
 
     Flux<RssFeedRecord> findByFeedIdAndRecordIsdl(String feedId, int recordIsdl);

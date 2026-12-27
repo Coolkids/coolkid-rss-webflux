@@ -2,7 +2,6 @@ package com.coolkid.coolkidrss.service.impl;
 
 import cn.hutool.core.date.DateUtil;
 import com.coolkid.coolkidrss.dao.RssFeedInfoRepository;
-import com.coolkid.coolkidrss.dao.RssFeedRecordRepository;
 import com.coolkid.coolkidrss.entity.RssFeedInfo;
 import com.coolkid.coolkidrss.entity.RssFeedRecord;
 import com.coolkid.coolkidrss.service.DownloadService;
@@ -30,7 +29,7 @@ import java.util.Date;
 public class FeedRecordServiceImpl implements FeedRecordService {
     private final RssFeedRecordService rssFeedRecordService;
     private final RssFeedInfoRepository rssFeedInfoRepository;
-    private final RssFeedRecordRepository records;
+    private final FeedCleanupService cleanup;
     private final UnreadStream unreadStream;
     private final FeedUtil feedUtil;
     private final RssUpdateScheduleService rssUpdateScheduleService;
@@ -61,8 +60,19 @@ public class FeedRecordServiceImpl implements FeedRecordService {
                         nextUpdate,
                         now
                 ))
-                .then(Mono.defer(() -> cutoff == null ? Mono.empty()
-                        : records.deleteByFeedIdAndRecordPubdateBefore(rssFeedInfo.getFeedId(), cutoff)))
+                .flatMap(updated -> updated > 0 ? Mono.just(true)
+                        : rssFeedInfoRepository.existsById(rssFeedInfo.getFeedId()))
+                .flatMap(exists -> {
+                    if (!exists) {
+                        // 拉取期间订阅已删除，清理迟到的写入，不再调度或下载。
+                        return cleanup.removeRecords(rssFeedInfo.getFeedId());
+                    }
+                    return finishUpdate(rssFeedInfo, cutoff, nextUpdate);
+                });
+    }
+
+    private Mono<Void> finishUpdate(RssFeedInfo rssFeedInfo, Date cutoff, Date nextUpdate) {
+        return (cutoff == null ? Mono.<Void>empty() : cleanup.expire(rssFeedInfo.getFeedId(), cutoff))
                 .doOnSuccess(ignored -> unreadStream.refresh())
                 .then(rssUpdateScheduleService.schedule(rssFeedInfo.getFeedId(), nextUpdate.toInstant()))
                 .doOnSuccess(ignored -> log.info("更新完毕：{}, 时间：{}", rssFeedInfo.getFeedUrl(),

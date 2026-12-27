@@ -40,6 +40,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
+      RSS_TEST_MONGO: mongodb://127.0.0.1:27017
       CRW_MONGODB_URL: mongodb://127.0.0.1:27017/coolkid_rss_ci
       CRW_REDIS_HOST: 127.0.0.1
       CRW_REDIS_PORT: "6379"
@@ -47,7 +48,6 @@ jobs:
       CRW_REDIS_DB: "1"
       CRW_SERVER_LOG_NAME: target/ci-application.log
       CRW_TMDB_API_TOKEN: ""
-      CRW_SETTING_CLEAN_DATA: "false"
 
     steps:
       - name: Checkout

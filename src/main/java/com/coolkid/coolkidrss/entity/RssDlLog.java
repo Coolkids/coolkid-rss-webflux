@@ -16,6 +16,9 @@ public class RssDlLog implements Serializable {
     @Id
     private String logId;
 
+    @Field("record_id")
+    private String recordId;
+
     @Field("record_title")
     private String recordTitle;
 

@@ -20,7 +20,7 @@
 - 支持 qBittorrent 与 Transmission
 - MongoDB Reactive 持久化
 - Redis 缓存、分布式锁和 RSS 更新队列
-- 订阅更新后按保存期限清理 RSS 记录，定时清理下载日志
+- 订阅更新后按保存期限清理 RSS 记录
 - 使用 Snowflake 算法生成 Feed、规则、下载器和日志 ID
 
 ## 技术栈
@@ -70,8 +70,6 @@
 | `CRW_SERVER_LOG_NAME` | `logging.file.name` | `coolkidrss.log` | 日志文件名 |
 | `CRW_SNID_DB` | `coolkidrss.databaseId` | `1` | Spring 配置中的 Snowflake 数据中心/数据库标识，范围 0–31 |
 | `CRW_SNID_ND` | `coolkidrss.nodeId` | `1` | Spring 配置中的 Snowflake 节点标识，范围 0–31 |
-| `CRW_SETTING_CLEAN_DATA` | `coolkidrss.clean.data` | `false` | 是否启用历史数据清理 |
-| `CRW_SETTING_CLEAN_DATA_MONTH` | `coolkidrss.keep.data.month` | `12` | 下载日志保留月数 |
 | `CRW_RSS_CODE_PATCH_MAX_BYTES` | `coolkidrss.rss.code.patch.max-bytes` | `524288` | 单条代码 patch 最大保存字节数 |
 | `CRW_RSS_ENRICHMENT_CONCURRENCY` | `coolkidrss.rss.enrichment.concurrency` | `3` | RSS 类型数据异步补充的全局并发数，限制 TMDB 和代码 patch 外部请求 |
 | `CRW_TMDB_API_TOKEN` | `coolkidrss.tmdb.api-token` | 空 | TMDB API Read Access Token；支持使用 `;` 分隔多个 Token，查询失败时自动切换；查询结果 Redis 缓存 7 天 |
@@ -104,7 +102,7 @@ mvn spring-boot:run
 http://localhost:8081/coolkid-rss
 ```
 
-开发模式可将 `coolkidrss.devmode` 设为 `true`。该模式会跳过 RSS 更新、自动下载和历史数据清理等后台任务，但不会关闭 HTTP 接口。
+开发模式可将 `coolkidrss.devmode` 设为 `true`。该模式会跳过 RSS 更新和自动下载等后台任务，但不会关闭 HTTP 接口。
 
 ## 构建与启动
 
@@ -146,7 +144,6 @@ CRW_MONGODB_URL=mongodb://127.0.0.1:27017/coolkid_rss_ci CRW_REDIS_HOST=127.0.0.
 | --- | --- | --- |
 | `RssUpdateQueueJob` | 每秒检查 | 领取到期订阅并更新 Feed；启动及每分钟从 MongoDB 补齐缺失的 Redis 调度 |
 | 自动下载 | 每次 Feed 更新成功后 | 对该 Feed 全部保留的未下载记录执行启用的匹配规则，包括无新增记录的更新 |
-| `CleanOldDataTask` | 每 2 小时 | 清理失效订阅的记录和过期下载日志 |
 
 RSS 调度以 MongoDB 的启用订阅及下次更新时间为准，Redis ZSet 用作运行时索引。领取任务时保留 5 分钟可见性租约，而不是立即删除；更新失败时尝试 1 分钟后重试，Redis 暂时不可用时等待租约到期。单个 Feed 失败不会阻断其它 Feed。每分钟的后台检查会补齐缺失任务（不会覆盖已有调度或租约），因此 Redis 恢复连接、索引丢失或服务意外退出后可自动恢复；无需重启应用。恢复语义为至少一次执行，而非严格 exactly-once。
 
@@ -177,7 +174,9 @@ RSS 调度以 MongoDB 的启用订阅及下次更新时间为准，Redis ZSet �
 | POST | `/api/feed/flush` | 立即刷新指定订阅源 |
 | GET | `/api/feed/unread` | SSE 推送订阅 ID 到未读数的映射，缺省为零。列表可传 `includeUnread=false` 跳过计数 |
 
-每个订阅可设置 `retentionMonths` 为正整数，留空或 null 表示无限。手动和定时更新成功后按发布时间清理该订阅的过期记录（包括星标），与下载日志清理开关无关。
+每个订阅可设置 `retentionMonths` 为正整数，留空或 null 表示无限。手动和定时更新成功后按发布时间清理该订阅的过期记录（包括星标）。关联下载日志随条目删除，新日志按记录 ID 匹配。旧日志按订阅和标题匹配，仍有同名条目时保留。
+
+删除订阅会删除该订阅的所有条目和下载日志，解除规则绑定并停用失去最后一个订阅的规则。删除时检查其他失去订阅的条目、日志和规则，以及失去条目的下载日志，仅报告警告。
 
 新增订阅源示例：
 
@@ -256,6 +255,7 @@ linux ubuntu -beta
 | POST | `/api/dl/save` | 新增或更新下载器 |
 | GET | `/api/dl/delete?dlId={id}` | 删除下载器 |
 | POST | `/api/dl/log` | 分页查询下载日志 |
+| POST | `/api/dl/log/cleanup` | 按查询参数 `feedId`（`*` 表示全部）和 `before`（北京时间 YYYY-MM-DD，不含当天）清理下载日志，返回删除条数 |
 | POST | `/api/dl/download` | 下载单条 Feed 记录附件 |
 
 下载器保存示例：
@@ -317,7 +317,7 @@ MongoDB 中主要使用以下集合：
 src/main/java/com/coolkid/coolkidrss
 ├── controller/    HTTP 接口
 ├── service/       业务服务和下载逻辑
-├── task/          RSS 更新、数据清理任务
+├── task/          RSS 更新任务
 ├── rssfilter/     普通关键词和正则规则处理
 ├── download/      qBittorrent、Transmission 客户端
 ├── dao/           Reactive MongoDB Repository

@@ -4,7 +4,7 @@ import com.coolkid.coolkidrss.task.impl.RssUpdateQueueJob;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.mongodb.core.ReactiveMongoOperations;
 import org.springframework.data.redis.connection.ReactiveRedisConnection;
-import org.springframework.data.redis.core.ReactiveRedisTemplate;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class HealthController {
     private final ReactiveMongoOperations mongo;
-    private final ReactiveRedisTemplate<?, ?> redis;
+    private final ReactiveStringRedisTemplate redis;
     private final ScheduledTaskHolder scheduler;
     private final RssUpdateQueueJob queue;
 

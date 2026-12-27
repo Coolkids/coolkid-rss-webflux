@@ -13,6 +13,7 @@ import lombok.Data;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Data
@@ -39,6 +40,11 @@ public class DownloadCtl {
     @PostMapping("log")
     public Mono<Result<Page<RssDlLog>>> log(@RequestBody FeedRecordReq feedRecordReq){
         return rssDlInfoService.getLogs(feedRecordReq).map(SuccessResult::new);
+    }
+
+    @PostMapping("log/cleanup")
+    public Mono<Result<Long>> cleanLogs(@RequestParam String feedId, @RequestParam LocalDate before) {
+        return rssDlInfoService.cleanLogs(feedId, before).map(SuccessResult::new);
     }
 
     @PostMapping("download")

@@ -24,7 +24,7 @@ class FeedDownloadTest {
         var downloads = mock(DownloadService.class);
         var util = mock(FeedUtil.class);
         var service = new FeedRecordServiceImpl(mock(RssFeedRecordService.class), feeds,
-                mock(RssFeedRecordRepository.class), mock(UnreadStream.class), util, schedule,
+                mock(FeedCleanupService.class), mock(UnreadStream.class), util, schedule,
                 mock(FeedEnrichmentService.class), downloads);
         var feed = new RssFeedInfo();
         feed.setFeedId("a");

@@ -27,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Date;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -54,6 +57,20 @@ public class RssDlInfoServiceImpl implements RssDlInfoService {
     @Override
     public Mono<Page<RssDlLog>> getLogs(FeedRecordReq feedRecordReq) {
         return page(feedRecordReq);
+    }
+
+    @Override
+    public Mono<Long> cleanLogs(String feedId, LocalDate before) {
+        ZoneId zone = ZoneId.of("Asia/Shanghai");
+        if (StringUtils.isBlank(feedId) || before == null || before.isAfter(LocalDate.now(zone))) {
+            return Mono.error(new IllegalArgumentException("请选择订阅范围和不晚于今天的截止日期"));
+        }
+        Criteria scope = Criteria.where("dl_date").lt(Date.from(before.atStartOfDay(zone).toInstant()));
+        if (!"*".equals(feedId)) {
+            scope.and("feed_id").is(feedId);
+        }
+        return mongoTemplate.remove(Query.query(scope), RssDlLog.class)
+                .map(result -> result.getDeletedCount());
     }
 
     public Mono<Page<RssDlLog>> page(FeedRecordReq feedRecordReq) {

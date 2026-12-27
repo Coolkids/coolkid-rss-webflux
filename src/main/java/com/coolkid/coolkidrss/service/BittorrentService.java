@@ -8,7 +8,6 @@ import com.coolkid.coolkidrss.download.ClientSecret;
 import com.coolkid.coolkidrss.download.DownloadClientApi;
 import com.coolkid.coolkidrss.entity.RssDlInfo;
 import com.coolkid.coolkidrss.entity.RssDlLog;
-import com.coolkid.coolkidrss.entity.RssFeedInfo;
 import com.coolkid.coolkidrss.entity.RssFeedRecord;
 import com.coolkid.coolkidrss.entity.RssRuleInfo;
 import com.coolkid.coolkidrss.model.request.DownloadRecordReq;
@@ -70,11 +69,12 @@ public abstract class BittorrentService {
 
         RssDlLog rssDlLog = new RssDlLog();
         rssDlLog.setLogId(RssIdUtil.nextIdStr());
+        rssDlLog.setRecordId(rssFeedRecords.getRecordId());
         rssDlLog.setRecordTitle(rssFeedRecords.getRecordTitle());
         rssDlLog.setDlDate(new Date());
         rssDlLog.setFeedId(rssFeedRecords.getFeedId());
         return Mono.zip(
-                        rssFeedInfoRepository.findById(rssFeedRecords.getFeedId()).defaultIfEmpty(new RssFeedInfo()),
+                        rssFeedInfoRepository.findById(rssFeedRecords.getFeedId()),
                         rssDlInfoRepository.findById(rssRuleInfo.getDlId()).defaultIfEmpty(new RssDlInfo())
                 )
                 .flatMap(values -> {
@@ -83,10 +83,9 @@ public abstract class BittorrentService {
                     rssDlLog.setDlId(rssRuleInfo.getDlId());
                     rssDlLog.setRuleInfo(rssRuleInfo.getRuleTitle());
                     rssDlLog.setDlInfo(values.getT2().getDlName());
-                    return Mono.when(
-                            rssDlLogRepository.save(rssDlLog),
-                            rssFeedRecordRepository.updateDlbyId(rssFeedRecords.getRecordId(), 1, new Date())
-                    );
+                    return rssDlLogRepository.save(rssDlLog)
+                            .flatMap(saved -> rssFeedRecordRepository.updateDlbyId(rssFeedRecords.getRecordId(), 1, new Date())
+                                    .flatMap(count -> count == 0 ? rssDlLogRepository.deleteById(saved.getLogId()) : Mono.empty()));
                 })
                 .then();
     }
