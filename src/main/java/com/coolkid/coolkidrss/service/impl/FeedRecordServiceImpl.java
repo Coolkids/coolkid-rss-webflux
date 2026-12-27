@@ -5,6 +5,7 @@ import com.coolkid.coolkidrss.dao.RssFeedInfoRepository;
 import com.coolkid.coolkidrss.dao.RssFeedRecordRepository;
 import com.coolkid.coolkidrss.entity.RssFeedInfo;
 import com.coolkid.coolkidrss.entity.RssFeedRecord;
+import com.coolkid.coolkidrss.service.DownloadService;
 import com.coolkid.coolkidrss.service.FeedEnrichmentService;
 import com.coolkid.coolkidrss.service.FeedRecordService;
 import com.coolkid.coolkidrss.service.RssFeedRecordService;
@@ -14,6 +15,7 @@ import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.time.DateUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Mono;
@@ -33,6 +35,10 @@ public class FeedRecordServiceImpl implements FeedRecordService {
     private final FeedUtil feedUtil;
     private final RssUpdateScheduleService rssUpdateScheduleService;
     private final FeedEnrichmentService feedEnrichmentService;
+    private final DownloadService downloadService;
+
+    @Value("${coolkidrss.devmode}")
+    private boolean devMode;
 
     @Transactional(rollbackFor = Exception.class)
     @Override
@@ -61,6 +67,17 @@ public class FeedRecordServiceImpl implements FeedRecordService {
                 .then(rssUpdateScheduleService.schedule(rssFeedInfo.getFeedId(), nextUpdate.toInstant()))
                 .doOnSuccess(ignored -> log.info("更新完毕：{}, 时间：{}", rssFeedInfo.getFeedUrl(),
                         DateUtil.format(new Date(), "yyyy-MM-dd HH:mm:ss")))
+                .doOnSuccess(ignored -> triggerDownload(rssFeedInfo.getFeedId()))
                 .then();
+    }
+
+    private void triggerDownload(String feedId) {
+        if (devMode) {
+            return;
+        }
+        // 下载器的同步调用不占用 Feed 更新任务的租约时间。
+        Mono.defer(() -> downloadService.downloadForFeed(feedId))
+                .subscribeOn(Schedulers.boundedElastic())
+                .subscribe(ignored -> { }, error -> log.error("自动下载失败，feedId:{}", feedId, error));
     }
 }

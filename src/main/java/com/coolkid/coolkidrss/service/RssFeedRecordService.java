@@ -133,7 +133,14 @@ public class RssFeedRecordService {
     }
 
     public Flux<RssFeedRecord> query(RssRuleInfo rssRuleInfo) {
+        return query(rssRuleInfo, null);
+    }
+
+    public Flux<RssFeedRecord> query(RssRuleInfo rssRuleInfo, String feedId) {
         Query query = buildQuery(rssRuleInfo);
+        if (feedId != null) {
+            query.addCriteria(Criteria.where("feed_id").is(feedId));
+        }
         query.fields().exclude("record_patch");
         query.with(Sort.by(Sort.Direction.DESC, "record_pubdate"));
         return mongoTemplate.find(query, RssFeedRecord.class);

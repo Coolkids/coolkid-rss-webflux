@@ -5,4 +5,5 @@ import reactor.core.publisher.Mono;
 
 public interface DownloadService {
     Mono<Void> download();
+    Mono<Void> downloadForFeed(String feedId);
 }

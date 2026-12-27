@@ -145,7 +145,7 @@ CRW_MONGODB_URL=mongodb://127.0.0.1:27017/coolkid_rss_ci CRW_REDIS_HOST=127.0.0.
 | 任务 | 周期 | 作用 |
 | --- | --- | --- |
 | `RssUpdateQueueJob` | 每秒检查 | 领取到期订阅并更新 Feed；启动及每分钟从 MongoDB 补齐缺失的 Redis 调度 |
-| `RssDownloadTask` | 每 5 分钟 | 执行启用的下载规则 |
+| 自动下载 | 每次 Feed 更新成功后 | 对该 Feed 全部保留的未下载记录执行启用的匹配规则，包括无新增记录的更新 |
 | `CleanOldDataTask` | 每 2 小时 | 清理失效订阅的记录和过期下载日志 |
 
 RSS 调度以 MongoDB 的启用订阅及下次更新时间为准，Redis ZSet 用作运行时索引。领取任务时保留 5 分钟可见性租约，而不是立即删除；更新失败时尝试 1 分钟后重试，Redis 暂时不可用时等待租约到期。单个 Feed 失败不会阻断其它 Feed。每分钟的后台检查会补齐缺失任务（不会覆盖已有调度或租约），因此 Redis 恢复连接、索引丢失或服务意外退出后可自动恢复；无需重启应用。恢复语义为至少一次执行，而非严格 exactly-once。
@@ -317,7 +317,7 @@ MongoDB 中主要使用以下集合：
 src/main/java/com/coolkid/coolkidrss
 ├── controller/    HTTP 接口
 ├── service/       业务服务和下载逻辑
-├── task/          RSS 更新、自动下载、数据清理任务
+├── task/          RSS 更新、数据清理任务
 ├── rssfilter/     普通关键词和正则规则处理
 ├── download/      qBittorrent、Transmission 客户端
 ├── dao/           Reactive MongoDB Repository

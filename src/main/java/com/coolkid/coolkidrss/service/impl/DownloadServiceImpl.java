@@ -18,6 +18,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 @Slf4j
@@ -51,10 +52,22 @@ public class DownloadServiceImpl implements DownloadService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Mono<Void> download() {
+        return downloadMatchingRules(null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Mono<Void> downloadForFeed(String feedId) {
+        return downloadMatchingRules(Objects.requireNonNull(feedId));
+    }
+
+    private Mono<Void> downloadMatchingRules(String feedId) {
         return rssRuleInfoRepository.findByStatus(1)
+                .filter(rule -> feedId == null || rule.getFeedIds() == null
+                        || rule.getFeedIds().isEmpty() || rule.getFeedIds().contains(feedId))
                 .flatMap(rssRuleInfo -> rssDlInfoRepository.findById(rssRuleInfo.getDlId())
                         .switchIfEmpty(Mono.error(new IllegalArgumentException("下载配置不存在: " + rssRuleInfo.getDlId())))
-                        .flatMapMany(downloadInfo -> rssFeedRecordService.query(rssRuleInfo)
+                        .flatMapMany(downloadInfo -> rssFeedRecordService.query(rssRuleInfo, feedId)
                                 .flatMap(record -> {
                                     DownloadParam downloadParam = new DownloadParam();
                                     downloadParam.setRssRuleInfo(rssRuleInfo);
